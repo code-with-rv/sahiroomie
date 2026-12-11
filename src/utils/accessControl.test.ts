@@ -134,25 +134,8 @@ test('deny-by-default blocks unauthenticated requests to all protected and unkno
 
 test('prevents privilege escalation and enforces server-side RBAC on admin endpoints', async () => {
   const srv = await startTestServer({
-    firebaseUsersByToken: {
-      'valid-regular-token': {
-        uid: 'uid-regular-1',
-        email: 'regular@example.com',
-        emailVerified: true,
-        name: 'Regular Seeker',
-      },
-      'valid-admin-token': {
-        uid: 'uid-admin-1',
-        email: 'ravikumar2012002@gmail.com',
-        emailVerified: true,
-        name: 'Primary Admin',
-      },
-      'unverified-admin-email-token': {
-        uid: 'uid-unverified-1',
-        email: 'ravikumar2012002@gmail.com',
-        emailVerified: false,
-        name: 'Unverified Email',
-      },
+    env: {
+      ADMIN_PASSCODE: 'test-admin-passcode-1234',
     },
   });
 
@@ -178,25 +161,15 @@ test('prevents privilege escalation and enforces server-side RBAC on admin endpo
     });
     assert.equal(emailAdminPatch.status, 403);
 
-    // 3. Unverified Firebase email cannot receive admin role
-    const unverifiedRes = await fetch(`${srv.baseUrl}/api/auth/session`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider: 'google', firebaseIdToken: 'unverified-admin-email-token' }),
-    });
-    const unverifiedJson = await unverifiedRes.json();
-    assert.equal(unverifiedRes.status, 200);
-    assert.equal(unverifiedJson.user.role, 'user');
-
-    // 4. Forged Firebase token is rejected with 401
-    const forgedRes = await fetch(`${srv.baseUrl}/api/auth/session`, {
+    // 3. Removed Google/Instagram providers are rejected with 400
+    const googleRes = await fetch(`${srv.baseUrl}/api/auth/session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ provider: 'google', firebaseIdToken: 'forged-jwt' }),
     });
-    assert.equal(forgedRes.status, 401);
+    assert.equal(googleRes.status, 400);
 
-    // 5. Regular user submits a safety report (201)
+    // 4. Regular user submits a safety report (201)
     const reportRes = await fetch(`${srv.baseUrl}/api/reports`, {
       method: 'POST',
       headers: {
@@ -214,11 +187,11 @@ test('prevents privilege escalation and enforces server-side RBAC on admin endpo
     assert.equal(reportJson.report.status, 'Pending');
     assert.equal(reportJson.report.reporterId, emailSess.json.user.userId);
 
-    // 6. Verified Google primary admin receives admin role and can view & moderate reports
-    const adminRes = await fetch(`${srv.baseUrl}/api/auth/session`, {
+    // 5. Verified admin via server admin passcode receives admin role and can view & moderate reports
+    const adminRes = await fetch(`${srv.baseUrl}/api/admin/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ provider: 'google', firebaseIdToken: 'valid-admin-token' }),
+      body: JSON.stringify({ passcode: 'test-admin-passcode-1234' }),
     });
     const adminJson = await adminRes.json();
     assert.equal(adminRes.status, 200);
@@ -242,7 +215,7 @@ test('prevents privilege escalation and enforces server-side RBAC on admin endpo
     assert.equal(patchRes.status, 200);
     const patchJson = await patchRes.json();
     assert.equal(patchJson.item.status, 'Banned & Removed');
-    assert.equal(patchJson.item.reviewedBy, 'uid-admin-1');
+    assert.equal(patchJson.item.reviewedBy, adminJson.user.userId);
 
     // 7. Logout revokes Bearer token immediately server-side
     const logoutRes = await fetch(`${srv.baseUrl}/api/auth/logout`, {
@@ -530,30 +503,5 @@ test('WebSocket /api/live-voice rejects unauthenticated and invalid-token upgrad
   }
 });
 
-test('Instagram OAuth URL uses numeric App ID 1147441484700518 and active APP_URL even if handle or separate PUBLIC_APP_URL are set', async () => {
-  const srv = await startTestServer({
-    env: {
-      INSTAGRAM_APP_ID: 'imrv_ig',
-      INSTAGRAM_APP_SECRET: 'test-only-instagram-secret-placeholder',
-      APP_URL: 'https://ais-dev-test.run.app',
-      PUBLIC_APP_URL: 'https://sahiroomie.vercel.app',
-    },
-  });
-  try {
-    const res = await fetch(`${srv.baseUrl}/api/auth/instagram/url`);
-    assert.equal(res.status, 200);
-    const data = await res.json();
-    assert.equal(data.configured, true);
-    assert.equal(data.callbackUrl, 'https://ais-dev-test.run.app/auth/instagram/callback');
-    const authUrl = new URL(data.url);
-    assert.equal(authUrl.searchParams.get('client_id'), '1147441484700518');
-    assert.equal(
-      authUrl.searchParams.get('redirect_uri'),
-      'https://ais-dev-test.run.app/auth/instagram/callback'
-    );
-  } finally {
-    await srv.close();
-  }
-});
 
 

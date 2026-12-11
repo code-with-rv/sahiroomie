@@ -419,6 +419,25 @@ export function resolveInstagramAppId(
   return String(defaultAppId || '').trim();
 }
 
+export function buildGoogleAuthUrl(params: {
+  clientId: string;
+  redirectUri: string;
+  state: string;
+  codeChallenge: string;
+}): string {
+  const query = new URLSearchParams({
+    client_id: params.clientId,
+    redirect_uri: params.redirectUri,
+    response_type: 'code',
+    scope: 'openid email profile',
+    prompt: 'select_account',
+    state: params.state,
+    code_challenge: params.codeChallenge,
+    code_challenge_method: 'S256',
+  });
+  return `https://accounts.google.com/o/oauth2/v2/auth?${query.toString()}`;
+}
+
 export function buildInstagramAuthUrl(params: {
   clientId: string;
   redirectUri: string;

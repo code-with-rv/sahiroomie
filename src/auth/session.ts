@@ -1,9 +1,7 @@
-import type { User } from 'firebase/auth';
-
 export interface ServerSessionUser {
   userId: string;
   role: 'user' | 'admin';
-  provider: 'google' | 'instagram' | 'email' | 'admin-passcode';
+  provider: 'email' | 'admin-passcode';
   email?: string;
   emailVerified: boolean;
   name: string;
@@ -56,33 +54,6 @@ export function subscribeServerSession(listener: SessionListener): () => void {
   return () => {
     listeners.delete(listener);
   };
-}
-
-export async function establishGoogleServerSession(
-  firebaseUser: User
-): Promise<ServerSessionUser | null> {
-  try {
-    const firebaseIdToken = await firebaseUser.getIdToken();
-    const res = await fetch('/api/auth/session', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        provider: 'google',
-        firebaseIdToken,
-      }),
-    });
-    const data = (await res.json().catch(() => ({}))) as {
-      token?: string;
-      user?: ServerSessionUser;
-    };
-    if (!res.ok || !data.token || !data.user) {
-      return null;
-    }
-    setAuthSession(data.token, data.user);
-    return data.user;
-  } catch {
-    return null;
-  }
 }
 
 export async function establishEmailServerSession(payload: {

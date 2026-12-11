@@ -37,8 +37,6 @@ interface ProfileScreenProps {
   isAdmin: boolean;
   onBackHome: () => void;
   onOpenOnboarding: () => void;
-  onConnectGoogle?: () => void;
-  onConnectInstagram?: () => void;
   onSaveProfileToCloud?: () => void;
   onOpenFaq?: () => void;
   onOpenVibeStudio: () => void;
@@ -68,8 +66,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   isAdmin,
   onBackHome,
   onOpenOnboarding,
-  onConnectGoogle,
-  onConnectInstagram,
   onSaveProfileToCloud,
   onOpenFaq,
   onOpenVibeStudio,
@@ -124,13 +120,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const displayName = userProfile.name.trim() || 'Fresh Member (Setup Incomplete)';
   const initials = (userProfile.name.trim() || 'SR').slice(0, 2).toUpperCase();
   const authBadgeLabel =
-    userProfile.authProvider === 'google'
-      ? 'Google Verified'
-      : userProfile.authProvider === 'instagram'
-        ? 'Instagram Verified'
-        : userProfile.authProvider === 'email'
-          ? 'Email Profile'
-          : 'Guest Session';
+    userProfile.authProvider === 'email' || userProfile.onboardingCompleted
+      ? 'Email Profile'
+      : 'Guest Session';
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden" style={{ backgroundColor: 'var(--bg)' }}>
@@ -192,11 +184,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   {userProfile.email}
                 </p>
               )}
-              {userProfile.instagramHandle && (
-                <p className="text-[11px] font-bold mt-0.5 text-[#DD2A7B] truncate">
-                  @{userProfile.instagramHandle}
-                </p>
-              )}
             </div>
           </div>
 
@@ -217,36 +204,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 aria-label="Upload personal photo"
               />
             </label>
-            {userProfile.authProvider !== 'google' && onConnectGoogle && (
-              <button
-                type="button"
-                onClick={onConnectGoogle}
-                className="px-3 py-1.5 rounded-full border text-[11px] font-bold"
-                style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
-              >
-                Connect Google for Cloud Sync
-              </button>
-            )}
-            {userProfile.authProvider !== 'instagram' && !userProfile.instagramHandle && onConnectInstagram && (
-              <button
-                type="button"
-                onClick={onConnectInstagram}
-                className="px-3 py-1.5 rounded-full border text-[11px] font-bold"
-                style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
-              >
-                Connect Instagram
-              </button>
-            )}
           </div>
           {photoError && <p className="text-[11px] font-bold text-[#DC2626]">{photoError}</p>}
 
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-bold">
             {[
-              { label: 'Google verified', ok: userProfile.authProvider === 'google' },
-              {
-                label: 'Instagram linked',
-                ok: userProfile.authProvider === 'instagram' || Boolean(userProfile.instagramHandle),
-              },
+              { label: 'Email signed in', ok: Boolean(userProfile.email) },
               { label: 'ID verified', ok: userProfile.idVerified },
               { label: 'Photo added', ok: Boolean(userProfile.photoUrl) || userProfile.photoVerified },
               { label: 'Room prefs set', ok: Boolean(userProfile.roomRequirement?.targetCity) },

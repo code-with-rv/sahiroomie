@@ -1,11 +1,4 @@
-import React, { useEffect, useState } from 'react';
-import { loadUserProfileFromFirestore } from '../auth/firestoreStore';
-import {
-  formatGoogleAuthError,
-  preloadGoogleAuth,
-  signInWithGoogle,
-} from '../auth/googleAuth';
-import { preloadInstagramAuth, signInWithInstagram } from '../auth/instagramAuth';
+import React, { useState } from 'react';
 import { CITIES_DATA, GENZ_VIBE_TAGS, INDIAN_STATES_UTS } from '../data/seedData';
 import type {
   FinderGenZ,
@@ -51,20 +44,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   onBrowseAsGuest,
 }) => {
   const [step, setStep] = useState<'auth' | 'profile' | 'requirement'>('auth');
-  const [busy, setBusy] = useState<false | 'google' | 'instagram' | 'finish'>(false);
+  const [busy, setBusy] = useState<false | 'finish'>(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [photoLoadFailed, setPhotoLoadFailed] = useState(false);
 
   // Auth identity state
-  const [authProvider, setAuthProvider] = useState<'google' | 'instagram' | 'email' | 'guest'>(
-    initialProfile.authProvider || 'guest'
-  );
-  const [firebaseUid, setFirebaseUid] = useState<string | undefined>(undefined);
-  const [instagramId, setInstagramId] = useState<string | undefined>(undefined);
-  const [instagramHandle, setInstagramHandle] = useState(initialProfile.instagramHandle || '');
   const [emailInput, setEmailInput] = useState(initialProfile.email || '');
   const [verifiedEmail, setVerifiedEmail] = useState(initialProfile.email || '');
-  const [emailVerified, setEmailVerified] = useState(Boolean(initialProfile.emailVerified));
 
   // Step 2: Profile details
   const [photoUrl, setPhotoUrl] = useState(initialProfile.photoUrl || '');
@@ -105,76 +91,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       : ['Splitwise 50-50', 'WFH Zoom Quiet Hours']
   );
 
-  // Warm both OAuth providers on mount so popups open synchronously on click
-  useEffect(() => {
-    preloadGoogleAuth();
-    preloadInstagramAuth();
-  }, []);
-
-  const handleGoogleLogin = async () => {
-    setErrorMsg('');
-    setBusy('google');
-    try {
-      const user = await signInWithGoogle();
-      setAuthProvider('google');
-      setFirebaseUid(user.uid);
-      setVerifiedEmail(user.email || '');
-      setEmailVerified(Boolean(user.emailVerified));
-
-      // Returning Google user with a completed cloud profile skips setup straight into the app
-      try {
-        const remote = await loadUserProfileFromFirestore(user.uid);
-        if (remote?.profileUpdates?.onboardingCompleted) {
-          onComplete({
-            profileUpdates: {
-              ...remote.profileUpdates,
-              userId: user.uid,
-              authProvider: 'google',
-              email: user.email || remote.profileUpdates.email || '',
-              emailVerified: Boolean(user.emailVerified),
-              onboardingCompleted: true,
-            },
-            finderUpdates: remote.finderUpdates || {},
-            firebaseUid: user.uid,
-          });
-          return;
-        }
-      } catch {
-        // Proceed smoothly to fresh profile setup if no cloud profile exists yet
-      }
-
-      if (user.displayName && !name) setName(user.displayName);
-      if (user.photoURL && !photoUrl) setPhotoUrl(user.photoURL);
-      setStep('profile');
-    } catch (err: unknown) {
-      setErrorMsg(formatGoogleAuthError(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleInstagramLogin = async () => {
-    setErrorMsg('');
-    setBusy('instagram');
-    try {
-      const igUser = await signInWithInstagram();
-      setAuthProvider('instagram');
-      setInstagramId(igUser.instagramId);
-      setInstagramHandle(igUser.username);
-      if (igUser.name && !name) setName(igUser.name);
-      if (igUser.photoUrl && !photoUrl) setPhotoUrl(igUser.photoUrl);
-      setStep('profile');
-    } catch (err: unknown) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Instagram sign-in could not be completed. Continue with email below.'
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleEmailSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = validateEmail(emailInput);
@@ -184,8 +100,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
     setErrorMsg('');
     setVerifiedEmail(cleaned);
-    setEmailVerified(false);
-    setAuthProvider('email');
     setStep('profile');
   };
 
@@ -240,18 +154,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     };
 
     const resolvedUserId =
-      firebaseUid ||
-      (instagramId ? `IG-${instagramId}` : undefined) ||
-      (initialProfile.userId !== 'USR-GUEST' ? initialProfile.userId : `USR-${Date.now().toString(36)}`);
+      initialProfile.userId !== 'USR-GUEST'
+        ? initialProfile.userId
+        : `USR-${Date.now().toString(36)}`;
 
     onComplete({
-      firebaseUid,
       profileUpdates: {
         userId: resolvedUserId,
-        authProvider: authProvider === 'guest' ? 'email' : authProvider,
+        authProvider: 'email',
         email: verifiedEmail,
-        emailVerified,
-        instagramHandle: instagramHandle || undefined,
+        emailVerified: false,
         name: name.trim(),
         age: numericAge,
         gender,
@@ -399,96 +311,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     Sign in to Sahiroomie
                   </h1>
                   <p className="text-sm leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                    Connect with Google or Instagram for a verified profile, or continue with your
-                    email address.
+                    Enter your email address to build your roommate profile and save your stay
+                    preferences.
                   </p>
                 </div>
 
-                {/* Primary Social Auth Buttons */}
-                <div className="space-y-3">
-                  <button
-                    type="button"
-                    disabled={busy !== false}
-                    onClick={handleGoogleLogin}
-                    className="w-full min-h-[48px] px-4 py-3 rounded-xl border font-semibold text-sm flex items-center justify-center gap-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/80 disabled:opacity-60 cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--bg)',
-                      borderColor: 'var(--border)',
-                      color: 'var(--text-primary)',
-                    }}
-                  >
-                    <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                      <path
-                        fill="#4285F4"
-                        d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-                      />
-                      <path
-                        fill="#34A853"
-                        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
-                      />
-                      <path
-                        fill="#FBBC05"
-                        d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
-                      />
-                      <path
-                        fill="#EA4335"
-                        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
-                      />
-                    </svg>
-                    <span className="whitespace-nowrap">
-                      {busy === 'google' ? 'Opening Google Sign-In...' : 'Continue with Google'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={busy !== false}
-                    onClick={handleInstagramLogin}
-                    className="w-full min-h-[48px] px-4 py-3 rounded-xl border font-semibold text-sm flex items-center justify-center gap-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/80 disabled:opacity-60 cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--bg)',
-                      borderColor: 'var(--border)',
-                      color: 'var(--text-primary)',
-                    }}
-                  >
-                    <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                      <defs>
-                        <linearGradient id="igBrandGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-                          <stop offset="0%" stopColor="#FD5949" />
-                          <stop offset="50%" stopColor="#D6249F" />
-                          <stop offset="100%" stopColor="#285AEB" />
-                        </linearGradient>
-                      </defs>
-                      <rect x="2" y="2" width="20" height="20" rx="5.5" fill="url(#igBrandGrad)" />
-                      <circle
-                        cx="12"
-                        cy="12"
-                        r="4.2"
-                        fill="none"
-                        stroke="#FFFFFF"
-                        strokeWidth="1.9"
-                      />
-                      <circle cx="17.3" cy="6.7" r="1.2" fill="#FFFFFF" />
-                    </svg>
-                    <span className="whitespace-nowrap">
-                      {busy === 'instagram'
-                        ? 'Opening Instagram Sign-In...'
-                        : 'Continue with Instagram'}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Hairline Divider */}
-                <div className="flex items-center gap-3">
-                  <div className="h-px flex-1" style={{ backgroundColor: 'var(--border)' }} />
-                  <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-                    or continue with email
-                  </span>
-                  <div className="h-px flex-1" style={{ backgroundColor: 'var(--border)' }} />
-                </div>
-
                 {/* Email Sign-In Form */}
-                <form onSubmit={handleEmailSubmit} className="space-y-3" noValidate>
+                <form onSubmit={handleEmailSubmit} className="space-y-4" noValidate>
                   <div>
                     <label
                       htmlFor="login-email-input"
@@ -549,13 +378,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     Complete your profile
                   </h1>
                   <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                    {authProvider === 'google' && verifiedEmail
-                      ? `Signed in with Google (${verifiedEmail}).`
-                      : authProvider === 'instagram' && instagramHandle
-                        ? `Signed in with Instagram (@${instagramHandle}).`
-                        : verifiedEmail
-                          ? `Continuing with ${verifiedEmail}.`
-                          : 'Tell hosts a little about yourself.'}
+                    {verifiedEmail
+                      ? `Continuing with ${verifiedEmail}.`
+                      : 'Tell hosts a little about yourself.'}
                   </p>
                 </div>
 

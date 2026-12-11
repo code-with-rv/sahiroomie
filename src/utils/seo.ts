@@ -14,7 +14,7 @@ export const SAHIROOMIE_FAQS: SeoFaqItem[] = [
   {
     question: 'How can I sign in and set up my roommate profile on Sahiroomie?',
     answer:
-      'You can sign in with Google or continue with your email address, upload your personal photo, add your occupation and age (18+), and save your room budget and move-in timeline.',
+      'You can sign in with your email address, upload your personal photo, add your occupation and age (18+), and save your room budget and move-in timeline.',
   },
   {
     question: 'How does AI Gen-Z Roommate Compatibility scoring work?',
@@ -174,7 +174,7 @@ export function buildRouteSeo(options: {
     return {
       title: 'Roommate & PG Safety FAQ | Sahiroomie India',
       description:
-        'Answers on 1 km address privacy, Google Sign-In & onboarding, AI roommate compatibility, and zero-brokerage PG safety across India.',
+        'Answers on 1 km address privacy, email sign-in & onboarding, AI roommate compatibility, and zero-brokerage PG safety across India.',
       canonicalPath: '/faq',
       jsonLd: [baseAppJsonLd, faqJsonLd],
     };

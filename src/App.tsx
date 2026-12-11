@@ -33,30 +33,13 @@ import {
 import {
   clearAuthSession,
   establishEmailServerSession,
-  establishGoogleServerSession,
   getAuthHeaders,
   getAuthToken,
   logoutServerSession,
   subscribeServerSession,
   type ServerSessionUser,
 } from './auth/session';
-import {
-  formatGoogleAuthError,
-  getCurrentGoogleUser,
-  preloadGoogleAuth,
-  signInWithGoogle,
-  signOutGoogle,
-  subscribeGoogleAuth,
-} from './auth/googleAuth';
-import {
-  loadUserProfileFromFirestore,
-  publishListingToFirestore,
-  saveUserProfileToFirestore,
-  submitSafetyReportToFirestore,
-  subscribeActiveListings,
-  syncSavedListingsToFirestore,
-} from './auth/firestoreStore';
-import { preloadInstagramAuth, signInWithInstagram } from './auth/instagramAuth';
+import { subscribeActiveListings } from './auth/firestoreStore';
 import { buildRouteSeo, cityToSlug, parseAppUrlPath, syncDocumentSeo } from './utils/seo';
 
 const AdminModerationModal = lazy(() =>
@@ -358,49 +341,9 @@ export default function App() {
     };
   }, []);
 
-  // Initialize Google Auth & Firestore subscriptions immediately so popups stay synchronous on click
+  // Subscribe to optional active Firestore listings if configured
   useEffect(() => {
     let active = true;
-    preloadGoogleAuth();
-
-    const unsubAuth = subscribeGoogleAuth(async (user) => {
-      if (!active) return;
-      if (!user) {
-        setFirebaseUid(null);
-        return;
-      }
-      setFirebaseUid(user.uid);
-      void establishGoogleServerSession(user);
-      try {
-        const remote = await loadUserProfileFromFirestore(user.uid);
-        if (!active) return;
-        if (remote?.profileUpdates) {
-          setUserProfile((prev) => ({
-            ...prev,
-            ...remote.profileUpdates,
-            authProvider: 'google',
-            email: user.email || remote.profileUpdates?.email || prev.email,
-            emailVerified: Boolean(user.emailVerified),
-            roomRequirement: {
-              ...prev.roomRequirement,
-              ...(remote.profileUpdates?.roomRequirement || {}),
-            },
-          }));
-          if (remote.profileUpdates.onboardingCompleted) {
-            setShowOnboarding(false);
-          }
-        }
-        if (remote?.finderUpdates) {
-          setFinderGenZ((prev) => ({ ...prev, ...remote.finderUpdates }));
-        }
-        if (remote?.savedIds) {
-          setSavedIds(remote.savedIds);
-        }
-      } catch {
-        // Keep local state if remote fetch fails gracefully
-      }
-    });
-
     let unsubListings: (() => void) | null = null;
     try {
       unsubListings = subscribeActiveListings((remoteDocs) => {
@@ -426,17 +369,9 @@ export default function App() {
 
     return () => {
       active = false;
-      unsubAuth();
       if (unsubListings) unsubListings();
     };
   }, []);
-
-  // Preload Instagram OAuth URL whenever Profile tab is viewed so Connect Instagram opens synchronously
-  useEffect(() => {
-    if (activeTab === 'profile') {
-      preloadInstagramAuth();
-    }
-  }, [activeTab]);
 
   // Browser back/forward URL synchronization
   useEffect(() => {
@@ -620,11 +555,6 @@ export default function App() {
       const exists = prev.includes(id);
       const next = exists ? prev.filter((x) => x !== id) : [id, ...prev];
       triggerToast(exists ? 'Removed from Saved' : 'Saved to offline list');
-      if (firebaseUid && getCurrentGoogleUser()?.emailVerified) {
-        void syncSavedListingsToFirestore(firebaseUid, next).catch(() => {
-          // Kept locally if offline
-        });
-      }
       return next;
     });
   };
@@ -820,13 +750,6 @@ export default function App() {
     setActiveTab('home');
     setSheetSnap('peek');
     setMapPreviewListingId(publishedListing.id);
-    if (firebaseUid && getCurrentGoogleUser()?.emailVerified) {
-      try {
-        await publishListingToFirestore(firebaseUid, publishedListing);
-      } catch {
-        // Already saved on server and available in session
-      }
-    }
     triggerToast('Listing published live on Sahiroomie!');
     return { ok: true };
   };
@@ -1590,60 +1513,7 @@ export default function App() {
                   setShowFaqSection(false);
                 }}
                 onOpenOnboarding={() => setShowOnboarding(true)}
-                onConnectGoogle={async () => {
-                  try {
-                    const user = await signInWithGoogle();
-                    setFirebaseUid(user.uid);
-                    await establishGoogleServerSession(user);
-                    const nextProfile: UserProfile = {
-                      ...userProfile,
-                      userId: user.uid,
-                      authProvider: 'google',
-                      email: user.email || userProfile.email,
-                      emailVerified: Boolean(user.emailVerified),
-                      name: userProfile.name || user.displayName || '',
-                      photoUrl: userProfile.photoUrl || user.photoURL || '',
-                    };
-                    setUserProfile(nextProfile);
-                    if (user.emailVerified) {
-                      await saveUserProfileToFirestore(user.uid, nextProfile, finderGenZ, savedIds);
-                    }
-                    triggerToast('Google account linked & synced!');
-                  } catch (err) {
-                    triggerToast(formatGoogleAuthError(err));
-                  }
-                }}
-                onConnectInstagram={async () => {
-                  try {
-                    const igUser = await signInWithInstagram();
-                    setUserProfile((prev) => ({
-                      ...prev,
-                      authProvider: prev.authProvider === 'google' ? 'google' : 'instagram',
-                      instagramHandle: igUser.username || prev.instagramHandle,
-                      name: prev.name || igUser.name,
-                      photoUrl: prev.photoUrl || igUser.photoUrl,
-                    }));
-                    triggerToast(
-                      igUser.username
-                        ? `Instagram @${igUser.username} connected!`
-                        : 'Instagram account connected!'
-                    );
-                  } catch (err) {
-                    triggerToast(
-                      err instanceof Error ? err.message : 'Could not connect Instagram account.'
-                    );
-                  }
-                }}
                 onSaveProfileToCloud={async () => {
-                  if (firebaseUid && getCurrentGoogleUser()?.emailVerified) {
-                    try {
-                      await saveUserProfileToFirestore(firebaseUid, userProfile, finderGenZ, savedIds);
-                      triggerToast('Profile & room requirements synced to cloud!');
-                      return;
-                    } catch {
-                      // Fallback toast below
-                    }
-                  }
                   triggerToast('Profile & room requirements saved!');
                 }}
                 onOpenFaq={() => {
@@ -1666,7 +1536,6 @@ export default function App() {
                 onOpenDeleteConfirm={() => setShowDeleteConfirm(true)}
                 onLogout={() => {
                   void logoutServerSession();
-                  void signOutGoogle().catch(() => {});
                   setFirebaseUid(null);
                   setUserProfile(DEFAULT_FRESH_PROFILE);
                   setFinderGenZ(DEFAULT_FINDER_GENZ);
@@ -1813,20 +1682,7 @@ export default function App() {
                 if (nextProfile.roomRequirement.targetCity) {
                   setSelectedCity(nextProfile.roomRequirement.targetCity);
                 }
-                if (payload.firebaseUid) {
-                  setFirebaseUid(payload.firebaseUid);
-                  try {
-                    const currentGoogleUser = getCurrentGoogleUser();
-                    if (currentGoogleUser) {
-                      await establishGoogleServerSession(currentGoogleUser);
-                    }
-                    if (currentGoogleUser?.emailVerified) {
-                      await saveUserProfileToFirestore(payload.firebaseUid, nextProfile, nextFinder, savedIds);
-                    }
-                  } catch {
-                    // Saved locally cleanly
-                  }
-                } else if (nextProfile.authProvider === 'email' && nextProfile.email) {
+                if (nextProfile.email) {
                   const sessionUser = await establishEmailServerSession({
                     email: nextProfile.email,
                     name: nextProfile.name,
@@ -1996,22 +1852,8 @@ export default function App() {
                     triggerToast(data?.error || 'Could not submit report.');
                     return;
                   }
-                  const repId = data?.report?.id || 'rep-' + Date.now();
                   if (isAdmin && data?.report) {
                     setModerationQueue((q) => [data.report as ModerationItem, ...q]);
-                  }
-                  if (firebaseUid && getCurrentGoogleUser()?.emailVerified) {
-                    try {
-                      await submitSafetyReportToFirestore(
-                        firebaseUid,
-                        repId,
-                        reportTarget.type,
-                        reportTarget.name,
-                        reportReason
-                      );
-                    } catch {
-                      // Saved on Express API
-                    }
                   }
                   setReportTarget(null);
                   triggerToast('Report submitted to safety team');
@@ -2048,7 +1890,6 @@ export default function App() {
                 onClick={() => {
                   void logoutServerSession();
                   clearAuthSession();
-                  void signOutGoogle().catch(() => {});
                   setFirebaseUid(null);
                   setShowDeleteConfirm(false);
                   setUserProfile(DEFAULT_FRESH_PROFILE);

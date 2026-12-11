@@ -453,8 +453,6 @@ export interface PublicRouteRule {
 export const PUBLIC_API_ROUTES: readonly PublicRouteRule[] = [
   { method: 'GET', path: '/api/listings' },
   { method: 'GET', path: '/api/firebase-config' },
-  { method: 'GET', path: '/api/auth/instagram/url' },
-  { method: 'POST', path: '/api/auth/instagram/claim' },
   { method: 'POST', path: '/api/auth/session' },
   { method: 'GET', path: '/api/auth/me' },
   { method: 'POST', path: '/api/auth/logout' },

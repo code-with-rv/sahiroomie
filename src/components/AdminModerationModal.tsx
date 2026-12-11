@@ -156,7 +156,7 @@ export const AdminModerationModal: React.FC<AdminModerationModalProps> = ({
             <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
               {adminMode === 'unclaimed'
                 ? 'First-run admin setup: choose a strong admin passcode (8+ characters) to lock moderation access on this server, or configure ADMIN_PASSCODE in Settings -> Secrets.'
-                : 'Moderation actions are restricted to authorized admins. Sign in with the primary admin Google account or enter your server admin passcode.'}
+                : 'Moderation actions are restricted to authorized admins. Enter your server admin passcode to unlock moderation controls.'}
             </p>
             <div className="space-y-2">
               <label htmlFor="admin-passcode-input" className="text-xs font-bold block">

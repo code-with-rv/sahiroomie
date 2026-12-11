@@ -1,18 +1,87 @@
+import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
+import { getAuth, type Auth } from 'firebase/auth';
 import {
   collection,
   doc,
   getDoc,
   getDocFromServer,
+  getFirestore,
   limit,
   onSnapshot,
   query,
   serverTimestamp,
   setDoc,
   where,
+  type Firestore,
 } from 'firebase/firestore';
-import type { Auth } from 'firebase/auth';
 import type { FinderGenZ, Listing, UserProfile } from '../types/sahiroomie';
-import { getGoogleAuthRuntime } from './googleAuth';
+
+interface OptionalFirestoreRuntime {
+  app: FirebaseApp;
+  auth: Auth;
+  db: Firestore;
+}
+
+let cachedFirestoreRuntime: OptionalFirestoreRuntime | null | undefined = undefined;
+let firestoreInitPromise: Promise<OptionalFirestoreRuntime | null> | null = null;
+
+async function getOptionalFirestoreRuntime(): Promise<OptionalFirestoreRuntime | null> {
+  if (cachedFirestoreRuntime !== undefined) return cachedFirestoreRuntime;
+  if (!firestoreInitPromise) {
+    firestoreInitPromise = (async () => {
+      try {
+        const res = await fetch('/api/firebase-config', {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' },
+        });
+        if (!res.ok) {
+          cachedFirestoreRuntime = null;
+          return null;
+        }
+        const data = (await res.json()) as {
+          configured?: boolean;
+          config?: {
+            apiKey?: string;
+            authDomain?: string;
+            projectId?: string;
+            appId?: string;
+            firestoreDatabaseId?: string;
+            storageBucket?: string;
+            messagingSenderId?: string;
+          };
+        };
+        const cfg = data.config;
+        if (!data.configured || !cfg?.apiKey || !cfg?.projectId || !cfg?.appId) {
+          cachedFirestoreRuntime = null;
+          return null;
+        }
+        const existing = getApps()[0];
+        const app =
+          existing ||
+          initializeApp({
+            apiKey: cfg.apiKey,
+            authDomain: cfg.authDomain || undefined,
+            projectId: cfg.projectId,
+            appId: cfg.appId,
+            storageBucket: cfg.storageBucket || undefined,
+            messagingSenderId: cfg.messagingSenderId || undefined,
+          });
+        const auth = getAuth(app);
+        const db =
+          cfg.firestoreDatabaseId && cfg.firestoreDatabaseId !== '(default)'
+            ? getFirestore(app, cfg.firestoreDatabaseId)
+            : getFirestore(app);
+        cachedFirestoreRuntime = { app, auth, db };
+        return cachedFirestoreRuntime;
+      } catch {
+        cachedFirestoreRuntime = null;
+        return null;
+      }
+    })();
+  }
+  return firestoreInitPromise;
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -79,7 +148,7 @@ function clampString(val: unknown, maxLen: number): string {
 }
 
 export async function testFirestoreConnection(): Promise<boolean> {
-  const runtime = await getGoogleAuthRuntime();
+  const runtime = await getOptionalFirestoreRuntime();
   if (!runtime) return false;
   try {
     await getDocFromServer(doc(runtime.db, 'test', 'connection'));
@@ -97,8 +166,8 @@ export async function loadUserProfileFromFirestore(uid: string): Promise<{
   finderUpdates?: Partial<FinderGenZ>;
   savedIds?: string[];
 } | null> {
-  const runtime = await getGoogleAuthRuntime();
-  if (!runtime) return null;
+  const runtime = await getOptionalFirestoreRuntime();
+  if (!runtime || !runtime.auth.currentUser) return null;
   const { db, auth } = runtime;
 
   const publicPath = `users/${uid}`;
@@ -184,8 +253,8 @@ export async function saveUserProfileToFirestore(
   finderGenZ: FinderGenZ,
   savedListingIds: string[]
 ): Promise<void> {
-  const runtime = await getGoogleAuthRuntime();
-  if (!runtime) return;
+  const runtime = await getOptionalFirestoreRuntime();
+  if (!runtime || !runtime.auth.currentUser) return;
   const { db, auth } = runtime;
 
   const publicPath = `users/${uid}`;
@@ -271,8 +340,8 @@ export async function syncSavedListingsToFirestore(
   uid: string,
   savedListingIds: string[]
 ): Promise<void> {
-  const runtime = await getGoogleAuthRuntime();
-  if (!runtime) return;
+  const runtime = await getOptionalFirestoreRuntime();
+  if (!runtime || !runtime.auth.currentUser) return;
   const { db, auth } = runtime;
 
   const privatePath = `users/${uid}/private/info`;
@@ -294,8 +363,8 @@ export async function syncSavedListingsToFirestore(
 }
 
 export async function publishListingToFirestore(uid: string, listing: Listing): Promise<void> {
-  const runtime = await getGoogleAuthRuntime();
-  if (!runtime) return;
+  const runtime = await getOptionalFirestoreRuntime();
+  if (!runtime || !runtime.auth.currentUser) return;
   const { db, auth } = runtime;
 
   const listingPath = `listings/${listing.id}`;
@@ -320,8 +389,8 @@ export async function submitSafetyReportToFirestore(
   targetName: string,
   reason: string
 ): Promise<void> {
-  const runtime = await getGoogleAuthRuntime();
-  if (!runtime) return;
+  const runtime = await getOptionalFirestoreRuntime();
+  if (!runtime || !runtime.auth.currentUser) return;
   const { db, auth } = runtime;
 
   const reportPath = `reports/${reportId}`;
@@ -347,7 +416,7 @@ export function subscribeActiveListings(
   let unsubscribeInner: (() => void) | null = null;
   let cancelled = false;
 
-  void getGoogleAuthRuntime().then((runtime) => {
+  void getOptionalFirestoreRuntime().then((runtime) => {
     if (cancelled || !runtime) return;
     const listingsQuery = query(
       collection(runtime.db, 'listings'),
